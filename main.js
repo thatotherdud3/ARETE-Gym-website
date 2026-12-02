@@ -155,7 +155,7 @@
 
   // Cinematic vertical image masks. Keep image transforms independent for hover/parallax.
   if (!reduce && 'IntersectionObserver' in window && CSS.supports('clip-path','inset(0 0 100% 0)')) {
-    const photos = $('.hero > .photo, .col-img > .photo, .tier-img > .photo, .product-media > .photo');
+    const photos = $$('.hero > .photo, .col-img > .photo, .tier-img > .photo, .product-media > .photo');
     const firstPhoto = $('.hero > .photo');
     const revealPhoto = img => {
       img.classList.add('photo-mask-in');
@@ -231,7 +231,7 @@
     dialog.setAttribute('aria-labelledby', 'qv-title');
     $('h3', qv).id = 'qv-title';
     qv.inert = true;
-    const productButtons = $('.plus-btn');
+    const productButtons = $$('.plus-btn');
     const products = productButtons.map(btn => btn.closest('.product-card'));
     const wrapIndex = (index, delta, count) => (index + delta + count) % count;
     let currentCard = null, returnFocus = null, flight = null, currentIndex = 0;
@@ -325,7 +325,7 @@
         return;
       }
       if (e.key !== 'Tab') return;
-      const controls = $('button', qv).filter(btn => !btn.disabled && !btn.closest('[hidden]'));
+      const controls = $$('button', qv).filter(btn => !btn.disabled && !btn.closest('[hidden]'));
       const first = controls[0], last = controls[controls.length-1];
       if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
