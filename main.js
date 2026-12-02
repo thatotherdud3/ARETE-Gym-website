@@ -2,10 +2,12 @@
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
-  // One editorial transition, without waiting for images or a minimum splash duration.
+  // Restore original timing and hold the initial homepage wordmark for its glow.
   const loader = $('.page-loader');
-  let navigating = false, navigationTimer, recoveryTimer;
+  let navigating = false, navigationTimer, recoveryTimer, splashTimer, safetyTimer;
   const hide = () => {
+    clearTimeout(splashTimer);
+    clearTimeout(safetyTimer);
     loader?.classList.remove('leaving');
     loader?.classList.add('done');
   };
@@ -17,11 +19,25 @@
     document.body.classList.remove('menu-open');
   };
   if (loader) {
+    let internalArrival = false;
+    try {
+      const from = new URL(document.referrer);
+      internalArrival = from.origin === location.origin && from.pathname.startsWith(new URL('./', location.href).pathname);
+    } catch {}
+    const homepage = /(?:\/|\/index\.html)$/.test(location.pathname);
+    const minimum = homepage && !internalArrival ? 1200 : 0;
+    const started = performance.now();
+    const finish = () => {
+      if (navigating || loader.classList.contains('done')) return;
+      clearTimeout(splashTimer);
+      splashTimer = setTimeout(hide, Math.max(0, minimum - (performance.now() - started)));
+    };
     if (reduce) hide();
-    else requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (!navigating) hide();
-    }));
-    addEventListener('load', () => { if (!navigating) hide(); }, { once: true });
+    else {
+      safetyTimer = setTimeout(hide, 1800);
+      if (document.readyState === 'complete') finish();
+      else addEventListener('load', finish, {once:true});
+    }
     addEventListener('pageshow', e => { if (e.persisted) resetNavigation(); });
     addEventListener('pagehide', () => {
       clearTimeout(navigationTimer);
@@ -39,9 +55,11 @@
       e.preventDefault();
       if (navigating) return;
       navigating = true;
+      clearTimeout(splashTimer);
+      clearTimeout(safetyTimer);
       loader.classList.remove('done');
       loader.classList.add('leaving');
-      navigationTimer = setTimeout(() => location.assign(u.href), 260);
+      navigationTimer = setTimeout(() => location.assign(u.href), 450);
       recoveryTimer = setTimeout(resetNavigation, 4000);
     });
   }
@@ -63,19 +81,24 @@
   }
 
   // Animate the individual lines once, when their own hero enters view.
-  const heroes = $('.hero-text');
+  const heroes = $$('.hero-text');
   if (!reduce) {
     const first = heroes[0];
     if (first) {
       first.classList.add('hero-lines-pending');
-      const show = () => first.classList.add('hero-lines-in');
-      if (!loader || loader.classList.contains('done')) requestAnimationFrame(show);
+      let revealed = false;
+      const show = () => {
+        if (revealed) return;
+        revealed = true;
+        requestAnimationFrame(() => requestAnimationFrame(() => first.classList.add('hero-lines-in')));
+      };
+      if (!loader || loader.classList.contains('done')) show();
       else {
         const observer = new MutationObserver(() => {
-          if (loader.classList.contains('done')) { show(); observer.disconnect(); }
+          if (loader.classList.contains('done')) { setTimeout(show, 600); observer.disconnect(); }
         });
         observer.observe(loader, {attributes:true, attributeFilter:['class']});
-        setTimeout(() => { show(); observer.disconnect(); }, 1000);
+        setTimeout(() => { show(); observer.disconnect(); }, 2600);
       }
     }
     if ('IntersectionObserver' in window) {
@@ -99,7 +122,7 @@
     const io = new IntersectionObserver(entries => {
       entries.forEach(entry => { if (entry.isIntersecting) reveal(entry.target); });
     }, {threshold:0, rootMargin:'0px 0px -4% 0px'});
-    const candidates = $('section > *:not(.grid-3), .class-card, .cotm, .schedule-block, .quote-card, .newsletter, .product-card');
+    const candidates = $$('section > *:not(.grid-3), .class-card, .cotm, .schedule-block, .quote-card, .newsletter, .product-card');
     const cards = new Set(candidates.filter(el => el.matches('.product-card, .class-card')));
     candidates.forEach(el => {
       if (el.closest('.hero, .global-nav') || el.getBoundingClientRect().top < innerHeight * .85) return;
@@ -120,7 +143,7 @@
   }
 
   // Gentle parallax only on larger, fine-pointer devices; one update per frame.
-  const imgs = $('.hero .photo:not(.contain)');
+  const imgs = $$('.hero .photo:not(.contain)');
   const desktopMotion = matchMedia('(min-width: 900px) and (hover: hover) and (pointer: fine)');
   if (!reduce && imgs.length) {
     let queued = false;
@@ -197,7 +220,7 @@
       const active = flight;
       active.finished.then(() => { if (flight === active) cancelFlight(); }, () => {});
     }
-    $('.plus-btn').forEach(btn => btn.addEventListener('click', () => {
+    $$('.plus-btn').forEach(btn => btn.addEventListener('click', () => {
       cancelFlight();
       currentCard = btn.closest('.product-card');
       returnFocus = btn;
@@ -207,7 +230,7 @@
       modalImage.alt = source.alt;
       $('h3', qv).textContent = $('.product-name', currentCard).textContent;
       $('.qv-price', qv).replaceChildren(...Array.from($('.product-price', currentCard).childNodes, node => node.cloneNode(true)));
-      $('.qv-sizes button', qv).forEach(size => {
+      $$('.qv-sizes button', qv).forEach(size => {
         const selected = size.textContent === 'M';
         size.classList.toggle('on', selected);
         size.setAttribute('aria-pressed', String(selected));
@@ -221,15 +244,15 @@
     addEventListener('resize', cancelFlight);
     qv.addEventListener('keydown', e => {
       if (e.key !== 'Tab') return;
-      const controls = $('button', qv);
+      const controls = $$('button', qv);
       const first = controls[0], last = controls[controls.length-1];
       if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     });
     qv.addEventListener('click', e => { if (e.target === qv || e.target.closest('.qv-close')) close(); });
     addEventListener('keydown', e => e.key === 'Escape' && close());
-    $('.qv-sizes button', qv).forEach(s => s.addEventListener('click', () => {
-      $('.qv-sizes button', qv).forEach(x => {
+    $$('.qv-sizes button', qv).forEach(s => s.addEventListener('click', () => {
+      $$('.qv-sizes button', qv).forEach(x => {
         x.classList.toggle('on', x === s);
         x.setAttribute('aria-pressed', String(x === s));
       });
@@ -240,11 +263,12 @@
       const price = priceMatches.length ? Number(priceMatches.at(-1).replace(/[£,]/g, '')) : NaN;
       if (!Number.isFinite(price)) return;
       const size = $('.qv-sizes button.on', qv)?.textContent || 'M';
-      window.ARETE_CART.addToCart({
+      const added = window.ARETE_CART.addToCart({
         name: $('.product-name', currentCard).textContent,
         image: $('img', currentCard).src,
         price, size, qty: 1
       });
+      if (!added) return;
       close(false);
       window.ARETE_CART.openCart(returnFocus);
     });
@@ -271,8 +295,9 @@
       return {name:item.name, image:url.href, price:item.price, size:item.size, qty:Math.min(item.qty,99)};
     } catch { return null; }
   };
-  let memoryCart = [];
+  let memoryCart = [], memoryOnly = false;
   const getCart = () => {
+    if (memoryOnly) return memoryCart;
     try {
       const saved = JSON.parse(localStorage.getItem(KEY));
       if (Array.isArray(saved)) memoryCart = saved.map(normalize).filter(Boolean).slice(0,60);
@@ -283,17 +308,18 @@
 
   function setCart(items) {
     memoryCart = items;
-    try { localStorage.setItem(KEY, JSON.stringify(items)); } catch {}
+    try { localStorage.setItem(KEY, JSON.stringify(items)); memoryOnly = false; } catch { memoryOnly = true; }
     renderCart(true);
     updateBadge();
   }
   function addToCart(item) {
     item = normalize(item);
-    if (!item) return;
+    if (!item) return false;
     const cart = getCart();
     const match = cart.find(i => i.name === item.name && i.size === item.size);
-    if (match) match.qty = Math.min(99, match.qty + item.qty); else if (cart.length < 60) cart.push(item);
+    if (match) match.qty = Math.min(99, match.qty + item.qty); else if (cart.length < 60) cart.push(item); else return false;
     setCart(cart);
+    return true;
   }
   function changeQty(i, delta) {
     const cart = getCart();
@@ -370,7 +396,7 @@
       $('.cart-item-size',row).textContent = 'Size ' + item.size;
       qty.textContent = item.qty;
       price.textContent = money(item.price * item.qty);
-      $('[data-qty]',row).forEach(btn => btn.dataset.i = i);
+      $$('[data-qty]',row).forEach(btn => btn.dataset.i = i);
       $('.cart-item-remove',row).dataset.remove = i;
       if (fresh) itemsEl.append(row);
       if (motion && fresh) animate(row,[{opacity:0,transform:'translateY(9px)'},{opacity:1,transform:'none'}],300);
@@ -468,12 +494,12 @@
     drawer.classList.remove('open');
     drawer.inert = true;
     document.body.classList.remove('scroll-lock');
-    cartReturnFocus?.focus({preventScroll:true});
+    cartReturnFocus?.focus?.({preventScroll:true});
   }
-  $('.cart-icon').forEach(btn => btn.addEventListener('click', () => openCart(btn)));
+  $$('.cart-icon').forEach(btn => btn.addEventListener('click', () => openCart(btn)));
   drawer.addEventListener('keydown', e => {
     if (e.key !== 'Tab' || checkoutModal.classList.contains('open')) return;
-    const controls = $('button:not(:disabled)',drawer);
+    const controls = $$('button:not(:disabled)',drawer);
     const first = controls[0], last = controls[controls.length-1];
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
@@ -494,11 +520,13 @@
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
-  // Magnetic buttons
+  // Original magnetic buttons, limited to fine-pointer devices.
+  const finePointer = matchMedia('(hover: hover) and (pointer: fine)');
   if (!reduce) {
     $$('.btn-line, .btn-outline').forEach(btn => {
       const strength = 0.35;
       btn.addEventListener('mousemove', e => {
+        if (!finePointer.matches || btn.disabled) return;
         const r = btn.getBoundingClientRect();
         const mx = (e.clientX - r.left - r.width / 2) * strength;
         const my = (e.clientY - r.top - r.height / 2) * strength;
