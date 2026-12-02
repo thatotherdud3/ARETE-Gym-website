@@ -10,12 +10,39 @@
 
 </head>
 <body class="theme-memberships">
-<div class="page-loader" aria-hidden="true"><span class="loader-mark">ARETE</span><p class="loader-destination"></p></div>
+<div class="page-loader has-destination" aria-hidden="true"><span class="loader-mark">ARETE</span><p class="loader-destination">Memberships</p></div>
+<script>
+(() => {
+  // Restore the same illuminated loader before the new document is painted.
+  const veil = document.querySelector('.page-loader');
+  const key = 'arete:transition:v1';
+  let arriving = false;
+  try {
+    const raw = sessionStorage.getItem(key);
+    sessionStorage.removeItem(key);
+    if (raw) {
+      const pending = JSON.parse(raw);
+      const age = Date.now() - pending.at;
+      arriving = pending.href === location.href && age >= 0 && age < 15000;
+    }
+  } catch {
+    // Storage may be unavailable in restricted browsing environments.
+    try {
+      const from = new URL(document.referrer);
+      arriving = from.origin === location.origin &&
+        from.pathname !== location.pathname &&
+        new URL('./',from).pathname === new URL('./',location.href).pathname &&
+        performance.getEntriesByType('navigation')[0]?.type === 'navigate';
+    } catch {}
+  }
+  if (arriving) veil.classList.add('arriving');
+})();
+</script>
 
 <header class="global-nav">
   <div class="nav-left"></div>
   <div class="nav-center">
-    <div class="brand">ARETE/MEMBERSHIPS</div>
+    <div class="brand">ARETE</div>
     <nav class="pill-nav">
       <a href="index.html" class="pill-item grey">HOME</a>
       <a href="classes.html" class="pill-item white">CLASSES</a>
@@ -245,6 +272,6 @@
   <p class="footer-legal">© 2026 <a href="https://www.instagram.com/thatotherdud3/" target="_blank" rel="noopener noreferrer">THATOTHERCOMPANY</a>. ALL RIGHTS RESERVED.</p>
 </footer>
 
-<script src="main.js?v=5" defer></script>
+<script src="main.js?v=6" defer></script>
 </body>
 </html>
