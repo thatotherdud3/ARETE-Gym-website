@@ -2,17 +2,49 @@
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
-  // Slow editorial navigation, preserving the initial homepage glow.
+  // Carry one editorial veil across documents; warm only the chosen route.
   const loader = $('.page-loader');
   const destination = $('.loader-destination');
-  const pageNames = {'index.html':'Home','classes.html':'Classes','memberships.html':'Memberships','contact.html':'Contact & About','404.html':'Page not found'};
-  const routeName = url => pageNames[url.pathname.split('/').pop() || 'index.html'];
+  const transitionKey = 'arete:transition:v1';
+  const routes = {
+    'index.html': {name:'', hero:'img/hero.webp'},
+    'classes.html': {name:'Classes', hero:'img/classes-hero.webp'},
+    'memberships.html': {name:'Memberships', hero:'img/membership-hero.webp'},
+    'contact.html': {name:'Contact & About', hero:'img/about-hero.webp'},
+    '404.html': {name:'Page not found', hero:'img/classes-hero.webp'}
+  };
+  const routeKey = url => url.pathname.split('/').pop() || 'index.html';
+  const routeFor = url => Object.prototype.hasOwnProperty.call(routes, routeKey(url)) ? routes[routeKey(url)] : null;
+  const sameDirectory = url => new URL('./',url).pathname === new URL('./',location.href).pathname;
   function showDestination(name) {
     if (!loader || !destination) return;
     destination.textContent = name || '';
     loader.classList.toggle('has-destination', Boolean(name));
   }
-  let navigating = false, navigationTimer, recoveryTimer, splashTimer, safetyTimer;
+  let navigating = false, navigationTimer, recoveryTimer, splashTimer, safetyTimer, warmHero, warmDocument;
+  function warmRoute(url, route) {
+    if (navigator.connection?.saveData) return;
+    const target = new URL(url.href);
+    target.hash = '';
+    // Native prefetch is a best-effort navigation cache hint; Safari/older browsers
+    // can warm their ordinary HTTP cache instead. Neither blocks navigation.
+    try {
+      const hint = document.createElement('link');
+      if (hint.relList?.supports('prefetch')) {
+        hint.rel = 'prefetch';
+        hint.href = target.href;
+        document.head.append(hint);
+        warmDocument = hint;
+      } else {
+        fetch(target.href, {credentials:'same-origin', cache:'default'})
+          .then(response => response.arrayBuffer()).catch(() => {});
+      }
+    } catch {}
+    try {
+      warmHero = new Image();
+      warmHero.src = new URL(route.hero, target).href;
+    } catch {}
+  }
   const hide = () => {
     clearTimeout(splashTimer);
     clearTimeout(safetyTimer);
@@ -22,22 +54,18 @@
   const resetNavigation = () => {
     clearTimeout(navigationTimer);
     clearTimeout(recoveryTimer);
+    warmDocument?.remove();
+    warmDocument = warmHero = null;
     navigating = false;
+    try { sessionStorage.removeItem(transitionKey); } catch {}
     hide();
     document.body.classList.remove('menu-open');
   };
   if (loader) {
-    let internalArrival = false;
-    try {
-      const from = new URL(document.referrer);
-      internalArrival = from.origin === location.origin && from.pathname.startsWith(new URL('./', location.href).pathname);
-    } catch {}
-    const homepage = /(?:\/|\/index\.html)$/.test(location.pathname);
-    if (internalArrival) {
-      showDestination(routeName(new URL(location.href)));
-      loader.classList.add('arriving');
-    }
-    const minimum = internalArrival ? 450 : (homepage ? 1200 : 0);
+    // The synchronous HTML bootstrap restores the already-lit veil before paint.
+    const internalArrival = loader.classList.contains('arriving');
+    const homepage = routeKey(new URL(location.href)) === 'index.html';
+    const minimum = internalArrival ? 0 : (homepage ? 1200 : 0);
     const started = performance.now();
     const finish = () => {
       if (navigating || loader.classList.contains('done')) return;
@@ -47,7 +75,17 @@
     if (reduce) hide();
     else {
       safetyTimer = setTimeout(hide, 1800);
-      if (document.readyState === 'complete') finish();
+      if (internalArrival) {
+        // Shared CSS and the selected hero are warm when the browser allows it.
+        // Reveal as soon as the incoming hero is available, even if lazy assets
+        // or fonts are still loading. A failed image must never trap the veil.
+        const hero = $('.hero img');
+        if (!hero || hero.complete) finish();
+        else {
+          hero.addEventListener('load', finish, {once:true});
+          hero.addEventListener('error', finish, {once:true});
+        }
+      } else if (document.readyState === 'complete') finish();
       else addEventListener('load', finish, {once:true});
     }
     addEventListener('pageshow', e => { if (e.persisted) resetNavigation(); });
@@ -61,20 +99,27 @@
           e.shiftKey || e.altKey || a.hasAttribute('download') ||
           (a.target && a.target !== '_self')) return;
       const u = new URL(a.href, location.href);
-      const name = routeName(u);
+      const route = routeFor(u);
       if (u.origin !== location.origin || u.pathname === location.pathname ||
-          new URL('./',u).pathname !== new URL('./',location.href).pathname ||
-          !name || reduce) return;
+          !sameDirectory(u) || !route || reduce) return;
       e.preventDefault();
       if (navigating) return;
       navigating = true;
       clearTimeout(splashTimer);
       clearTimeout(safetyTimer);
-      showDestination(name);
+      showDestination(route.name);
       loader.classList.remove('done', 'arriving');
       loader.classList.add('leaving');
-      navigationTimer = setTimeout(() => location.assign(u.href), 800);
-      recoveryTimer = setTimeout(resetNavigation, 4000);
+      warmRoute(u, route);
+      // Keep the original 800ms exit and 450ms hold on the outgoing page.
+      // The next document continues the same veil, then fades over 950ms.
+      navigationTimer = setTimeout(() => {
+        try {
+          sessionStorage.setItem(transitionKey, JSON.stringify({href:u.href, at:Date.now()}));
+        } catch {}
+        try { location.assign(u.href); } catch { resetNavigation(); }
+      }, 1250);
+      recoveryTimer = setTimeout(resetNavigation, 5000);
     });
   }
 
