@@ -152,14 +152,16 @@ img {
   width: 0;
   background: #a3a3a3;
   border-radius: 100px;
-  transition: transform .35s cubic-bezier(.2,.7,.2,1), width .35s cubic-bezier(.2,.7,.2,1), opacity .25s ease;
+  transition: none;
   opacity: 0;
   pointer-events: none;
   z-index: 0;
 }
-.pill-nav.indicator-on .pill-indicator{ opacity: 1; }
+.pill-nav.indicator-on .pill-indicator{
+  opacity: 1;
+  transition: transform .62s cubic-bezier(.33,1,.68,1), width .62s cubic-bezier(.33,1,.68,1), opacity .3s ease;
+}
 .pill-item{ position: relative; z-index: 1; }
-.pill-item.grey{ background-color: transparent; } /* the sliding indicator now supplies this */
 
 .pill-item {
   font-family: 'Helvetica Neue', Helvetica, sans-serif;
@@ -917,6 +919,17 @@ footer a {
 .pill-item.white:hover {
   background-color: #f0f0f0;
 }
+/* One highlight only: don't paint an independent background over the slider. */
+.pill-nav.indicator-on .pill-item,
+.pill-nav.indicator-on .pill-item:hover,
+.pill-nav.indicator-on .pill-item:focus {
+  background-color: transparent;
+  color: #111;
+}
+.pill-nav .pill-item:focus-visible{outline:2px solid #333;outline-offset:-3px}
+@media (prefers-reduced-motion: reduce){
+  .pill-nav.indicator-on .pill-indicator{transition:none}
+}
 
 .hero .placeholder,
 .hero .photo {
@@ -1067,15 +1080,36 @@ footer a:hover {
 }
 /* ================= POLISH LAYER ================= */
 
-/* Slower editorial page transitions with an illuminated wordmark. */
-.page-loader{position:fixed;inset:0;background:#000;z-index:3000;display:flex;align-items:center;justify-content:center;opacity:1;visibility:visible;transition:opacity .95s cubic-bezier(.4,0,.2,1),visibility 0s linear}
-.page-loader .loader-mark{font-family:'Playfair Display',Georgia,serif;font-size:1.5rem;color:#fff;opacity:0;animation:markIn 1.1s ease .1s forwards}
-.page-loader.done{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .95s cubic-bezier(.4,0,.2,1),visibility 0s linear .95s}
-.page-loader.leaving{opacity:1;visibility:visible;transition:opacity .8s cubic-bezier(.4,0,.2,1),visibility 0s linear}
-.page-loader.leaving .loader-mark{animation:editorialMark .8s ease both}
-.page-loader.arriving:not(.leaving) .loader-mark{animation:none;opacity:1;letter-spacing:.55em;text-shadow:0 0 12px rgba(255,255,255,.45),0 0 26px rgba(255,255,255,.2)}
-@keyframes markIn{0%{opacity:0;letter-spacing:.1em;text-shadow:none}55%{opacity:1;text-shadow:0 0 8px rgba(255,255,255,.8),0 0 24px rgba(255,255,255,.4)}100%{opacity:1;letter-spacing:.55em;text-shadow:0 0 12px rgba(255,255,255,.45),0 0 26px rgba(255,255,255,.2)}}
-@keyframes editorialMark{from{opacity:0;letter-spacing:.55em;text-shadow:none}to{opacity:1;letter-spacing:.55em;text-shadow:0 0 12px rgba(255,255,255,.45),0 0 26px rgba(255,255,255,.2)}}
+/* One continuous black veil. The same fully lit mark is used on both sides
+   of a document navigation, so the glow never restarts at the handoff. */
+.page-loader{
+  position:fixed;inset:0;background:#000;z-index:3000;
+  display:flex;align-items:center;justify-content:center;
+  opacity:1;visibility:visible;
+  transition:opacity 1.4s cubic-bezier(.45,0,.25,1),visibility 0s linear;
+}
+.page-loader .loader-mark{
+  font-family:'Playfair Display',Georgia,serif;font-size:1.5rem;color:#fff;
+  letter-spacing:.55em;opacity:1;
+  text-shadow:0 0 5px #fff,0 0 15px rgba(255,255,255,.85),0 0 34px rgba(255,255,255,.55),0 0 60px rgba(255,255,255,.28);
+  animation:markIn 1.2s cubic-bezier(.33,1,.68,1) both;
+}
+.page-loader.done{
+  opacity:0;visibility:hidden;pointer-events:none;
+  transition:opacity 1.4s cubic-bezier(.45,0,.25,1),visibility 0s linear 1.4s;
+}
+.page-loader.leaving{
+  opacity:1;visibility:visible;
+  transition:opacity 1.15s cubic-bezier(.45,0,.25,1),visibility 0s linear;
+}
+.page-loader.leaving .loader-mark,
+.page-loader.arriving .loader-mark,
+.page-loader.done .loader-mark{animation:none}
+@keyframes markIn{
+  0%{opacity:0;letter-spacing:.18em;text-shadow:0 0 2px rgba(255,255,255,.2)}
+  65%{opacity:1;letter-spacing:.55em;text-shadow:0 0 6px #fff,0 0 19px rgba(255,255,255,.95),0 0 40px rgba(255,255,255,.65),0 0 70px rgba(255,255,255,.35)}
+  100%{opacity:1;letter-spacing:.55em;text-shadow:0 0 5px #fff,0 0 15px rgba(255,255,255,.85),0 0 34px rgba(255,255,255,.55),0 0 60px rgba(255,255,255,.28)}
+}
 
 /* Independent line masks preserve the existing two-line typography. */
 .hero-line{display:block;overflow:hidden;padding:.08em 0;margin:-.08em 0}
@@ -1370,13 +1404,16 @@ footer a:hover {
 .page-loader{flex-direction:column}
 .loader-destination{position:absolute;top:calc(50% + 2.25rem);left:1rem;right:1rem;text-align:center;color:#c9c4ba;font:400 .65rem/1.5 'Inter',sans-serif;letter-spacing:.28em;text-transform:uppercase;opacity:0;transform:translateY(5px);pointer-events:none}
 .page-loader.has-destination .loader-destination{animation:destinationIn .6s .12s ease both}
-.page-loader.leaving.has-destination .loader-destination{animation:destinationIn .55s .15s ease both}
-.page-loader.arriving.has-destination:not(.leaving) .loader-destination{animation:none;opacity:1;transform:none}
+.page-loader.leaving.has-destination .loader-destination{animation:none;opacity:1;transform:none}
+.page-loader.arriving.has-destination .loader-destination,.page-loader.done.has-destination .loader-destination{animation:none;opacity:1;transform:none}
 @keyframes destinationIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
 
 /* One-shot image reveal: default and final state are fully visible. */
 @supports (clip-path:inset(0 0 60% 0)){
   .photo-mask-in{animation:photoMaskIn 1.25s cubic-bezier(.22,.75,.22,1)}
+  /* The first hero is already being uncovered by the veil; avoid a second hard wipe. */
+  .hero > .photo.hero-photo-in{animation:heroPhotoIn 1.4s cubic-bezier(.33,1,.68,1)}
+  @keyframes heroPhotoIn{from{opacity:.72}to{opacity:1}}
   @keyframes photoMaskIn{from{clip-path:inset(0 0 60% 0 round 1px)}to{clip-path:inset(0 0 0 0 round 1px)}}
 }
 /* A scroll-reveal ancestor must never make a photograph invisible. */
@@ -1394,4 +1431,4 @@ footer a:hover {
 .qv-index{font:400 .66rem/1.3 'Inter',sans-serif;color:#a8a49c;font-variant-numeric:tabular-nums;white-space:nowrap}
 .qv.open .qv-info > .qv-nav{transition-delay:.19s}
 @media(max-width:720px){.qv-info{padding:1.5rem 1.25rem}.qv-nav{gap:.3rem}}
-@media(prefers-reduced-motion:reduce){.photo-mask-in{clip-path:none;animation:none!important}.loader-destination{animation:none!important}.page-loader.has-destination .loader-destination{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.photo-mask-in,.hero > .photo.hero-photo-in{clip-path:none;animation:none!important}.loader-destination{animation:none!important}.page-loader.has-destination .loader-destination{opacity:1;transform:none}}
