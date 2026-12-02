@@ -65,7 +65,7 @@
     // The synchronous HTML bootstrap restores the already-lit veil before paint.
     const internalArrival = loader.classList.contains('arriving');
     const homepage = routeKey(new URL(location.href)) === 'index.html';
-    const minimum = internalArrival ? 0 : (homepage ? 1200 : 0);
+    const minimum = internalArrival ? 180 : (homepage ? 1650 : 400);
     const started = performance.now();
     const finish = () => {
       if (navigating || loader.classList.contains('done')) return;
@@ -82,7 +82,7 @@
     };
     if (reduce) hide();
     else {
-      safetyTimer = setTimeout(hide, 1800);
+      safetyTimer = setTimeout(hide, 2400);
       if (internalArrival) {
         // Shared CSS and the selected hero are warm when the browser allows it.
         // Reveal as soon as the incoming hero is available, even if lazy assets
@@ -119,15 +119,15 @@
       loader.classList.remove('done', 'arriving');
       loader.classList.add('leaving');
       warmRoute(u, route);
-      // Keep the original 800ms exit and 450ms hold on the outgoing page.
-      // The next document continues the same veil, then fades over 950ms.
+      // Complete the 1150ms fade to black before the document handoff.
+      // The incoming document continues the same lit veil, then fades over 1400ms.
       navigationTimer = setTimeout(() => {
         try {
           sessionStorage.setItem(transitionKey, JSON.stringify({href:u.href, at:Date.now()}));
         } catch {}
         try { location.assign(u.href); } catch { resetNavigation(); }
-      }, 1250);
-      recoveryTimer = setTimeout(resetNavigation, 5000);
+      }, 1450);
+      recoveryTimer = setTimeout(resetNavigation, 5500);
     });
   }
 
@@ -162,7 +162,7 @@
       if (!loader || loader.classList.contains('done')) show();
       else {
         const observer = new MutationObserver(() => {
-          if (loader.classList.contains('done')) { setTimeout(show, 950); observer.disconnect(); }
+          if (loader.classList.contains('done')) { setTimeout(show, 450); observer.disconnect(); }
         });
         observer.observe(loader, {attributes:true, attributeFilter:['class']});
         setTimeout(() => { show(); observer.disconnect(); }, 3000);
@@ -225,7 +225,7 @@
       if (img === firstPhoto && loader && !loader.classList.contains('done')) return;
       seen.add(img);
       photoObserver.unobserve(img);
-      img.classList.add('photo-mask-in');
+      img.classList.add(img === firstPhoto ? 'hero-photo-in' : 'photo-mask-in');
     };
     const photoObserver = new IntersectionObserver(entries => {
       entries.forEach(entry => { if (entry.isIntersecting) play(entry.target); });
@@ -240,7 +240,7 @@
         const watch = new MutationObserver(() => {
           if (loader.classList.contains('done')) {
             watch.disconnect();
-            setTimeout(() => play(img), 250);
+            play(img);
           }
         });
         watch.observe(loader,{attributes:true,attributeFilter:['class']});
@@ -703,24 +703,34 @@
     indicator.className = 'pill-indicator';
     nav.insertBefore(indicator, nav.firstChild);
 
+    const resting = $('.pill-item.grey', nav) || items[0];
+    let hovered = null;
     const moveTo = el => {
-      if (!el) return;
+      if (!el || !el.offsetWidth) return;
       indicator.style.width = el.offsetWidth + 'px';
-      indicator.style.transform = `translateX(${el.offsetLeft - 4}px)`;
+      indicator.style.transform = `translateX(${el.offsetLeft - indicator.offsetLeft}px)`;
     };
-    const settle = () => moveTo($('.pill-item.grey', nav) || items[0]);
-
-    requestAnimationFrame(() => {
-      settle();
-      nav.classList.add('indicator-on');
-    });
+    const settle = () => moveTo(hovered || items.find(item => item.matches(':focus-visible')) || resting);
+    settle();
+    // Commit the initial position before enabling movement; no slide from zero.
+    void indicator.offsetWidth;
+    nav.classList.add('indicator-on');
     addEventListener('resize', settle);
-
+    document.fonts?.ready.then(settle).catch(() => {});
+    if ('ResizeObserver' in window) {
+      const observer = new ResizeObserver(settle);
+      items.forEach(item => observer.observe(item));
+    }
     items.forEach(item => {
-      item.addEventListener('mouseenter', () => moveTo(item));
-      item.addEventListener('focus', () => moveTo(item));
+      item.addEventListener('pointerenter', e => {
+        if (e.pointerType === 'touch') return;
+        hovered = item;
+        settle();
+      });
+      item.addEventListener('focus', settle);
     });
-    nav.addEventListener('mouseleave', settle);
+    nav.addEventListener('pointerleave', () => { hovered = null; settle(); });
+    nav.addEventListener('focusout', () => requestAnimationFrame(settle));
   }
 })();
 
