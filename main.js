@@ -70,7 +70,15 @@
     const finish = () => {
       if (navigating || loader.classList.contains('done')) return;
       clearTimeout(splashTimer);
-      splashTimer = setTimeout(hide, Math.max(0, minimum - (performance.now() - started)));
+      splashTimer = setTimeout(() => {
+        if (navigating || loader.classList.contains('done')) return;
+        // Let the browser paint the carried-over veil before fading it out.
+        if (internalArrival) {
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            if (!navigating && !loader.classList.contains('done')) hide();
+          }));
+        } else hide();
+      }, Math.max(0, minimum - (performance.now() - started)));
     };
     if (reduce) hide();
     else {
