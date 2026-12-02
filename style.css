@@ -1067,13 +1067,14 @@ footer a:hover {
 }
 /* ================= POLISH LAYER ================= */
 
-/* Editorial page transition: brief brand veil, no minimum loading delay. */
-.page-loader{position:fixed;inset:0;background:#000;z-index:3000;display:flex;align-items:center;justify-content:center;opacity:1;visibility:visible;transition:opacity .36s cubic-bezier(.22,.75,.22,1),visibility 0s linear}
-.page-loader span{font-family:'Playfair Display',Georgia,serif;font-size:1.5rem;color:#fff;letter-spacing:.34em;opacity:1}
-.page-loader.done{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .36s cubic-bezier(.22,.75,.22,1),visibility 0s linear .36s}
-.page-loader.leaving{opacity:1;visibility:visible;transition:opacity .26s cubic-bezier(.22,.75,.22,1)}
-.page-loader.leaving span{animation:editorialMark .26s ease-out both}
-@keyframes editorialMark{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+/* Original transition pacing with an illuminated wordmark. */
+.page-loader{position:fixed;inset:0;background:#000;z-index:3000;display:flex;align-items:center;justify-content:center;opacity:1;visibility:visible;transition:opacity .6s ease,visibility 0s linear}
+.page-loader span{font-family:'Playfair Display',Georgia,serif;font-size:1.5rem;color:#fff;opacity:0;animation:markIn 1.1s ease .1s forwards}
+.page-loader.done{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .6s ease,visibility 0s linear .6s}
+.page-loader.leaving{opacity:1;visibility:visible;transition:opacity .45s ease}
+.page-loader.leaving span{animation:editorialMark .45s ease-out both}
+@keyframes markIn{0%{opacity:0;letter-spacing:.1em;text-shadow:none}55%{opacity:1;text-shadow:0 0 8px rgba(255,255,255,.8),0 0 24px rgba(255,255,255,.4)}100%{opacity:1;letter-spacing:.55em;text-shadow:0 0 12px rgba(255,255,255,.45),0 0 26px rgba(255,255,255,.2)}}
+@keyframes editorialMark{from{opacity:0;letter-spacing:.55em;text-shadow:none}to{opacity:1;letter-spacing:.55em;text-shadow:0 0 12px rgba(255,255,255,.45),0 0 26px rgba(255,255,255,.2)}}
 
 /* Independent line masks preserve the existing two-line typography. */
 .hero-line{display:block;overflow:hidden;padding:.08em 0;margin:-.08em 0}
@@ -1083,7 +1084,7 @@ footer a:hover {
   opacity:1;transform:none;
   transition:transform .72s cubic-bezier(.22,.75,.22,1),opacity .54s ease;
 }
-.hero-lines-pending.hero-lines-in .hero-line:nth-child(2) > span{transition-delay:.12s}
+.hero-lines-pending.hero-lines-in .hero-line:nth-child(2) > span{transition-delay:.18s}
 
 /* Magnetic buttons — .btn-line / .btn-outline nudge toward the cursor.
    JS sets --mx/--my (in px) on mousemove and clears them on mouseleave. */
@@ -1360,3 +1361,5 @@ footer a:hover {
   .cart-drawer,.cart-panel,.qv,.qv-box{transition:none!important}
   .qv-flight{display:none}
 }
+
+@media (hover:none), (pointer:coarse), (prefers-reduced-motion:reduce){.btn-line,.btn-outline{--mx:0px!important;--my:0px!important}}
