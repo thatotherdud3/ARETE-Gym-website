@@ -247,6 +247,7 @@ img {
 .cart-drawer {
   position: fixed; inset: 0; z-index: 2200;
   visibility: hidden; pointer-events: none;
+  transition:visibility 0s linear .34s;
 }
 .cart-drawer::before {
   content: '';
@@ -255,7 +256,7 @@ img {
   opacity: 0;
   transition: opacity .4s ease;
 }
-.cart-drawer.open { visibility: visible; pointer-events: auto; }
+.cart-drawer.open { visibility: visible; pointer-events: auto; transition-delay:0s; }
 .cart-drawer.open::before { opacity: 1; }
 .cart-panel {
   position: absolute; top: 0; right: 0; bottom: 0;
@@ -263,9 +264,13 @@ img {
   background: #0b0b0b; border-left: 1px solid #262626;
   display: flex; flex-direction: column;
   transform: translateX(100%);
-  transition: transform .45s cubic-bezier(.2,.7,.2,1);
+  transition: transform .34s cubic-bezier(.22,.75,.22,1);
 }
-.cart-drawer.open .cart-panel { transform: none; }
+.cart-drawer.open .cart-panel { transform: none; transition-duration:.42s; }
+.cart-item-qty span,.cart-item-price,.cart-subtotal-amt{font-variant-numeric:tabular-nums}
+.cart-item-qty button{transition:opacity .15s,transform .15s}
+.cart-item-qty button:active{transform:scale(.86);opacity:.65}
+.cart-checkout:disabled{opacity:.45;cursor:default}
 .cart-head {
   display: flex; align-items: center; justify-content: space-between;
   padding: 1.6rem 1.5rem; border-bottom: 1px solid #262626;
@@ -1062,30 +1067,23 @@ footer a:hover {
 }
 /* ================= POLISH LAYER ================= */
 
-/* Loader / page transition */
-.page-loader{position:fixed;inset:0;background:#000;z-index:3000;display:flex;align-items:center;justify-content:center;opacity:1;visibility:visible;transition:opacity .6s ease,visibility 0s linear 0s}
-.page-loader span{font-family:'Playfair Display',Georgia,serif;font-size:1.5rem;color:#fff;opacity:0;animation:markIn 1.1s ease .1s forwards}
-.page-loader.done{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .6s ease,visibility 0s linear .6s}
-.page-loader.leaving{opacity:1;visibility:visible;transition:opacity .45s ease}
-@keyframes markIn{from{opacity:0;letter-spacing:.1em}to{opacity:1;letter-spacing:.55em}}
+/* Editorial page transition: brief brand veil, no minimum loading delay. */
+.page-loader{position:fixed;inset:0;background:#000;z-index:3000;display:flex;align-items:center;justify-content:center;opacity:1;visibility:visible;transition:opacity .36s cubic-bezier(.22,.75,.22,1),visibility 0s linear}
+.page-loader span{font-family:'Playfair Display',Georgia,serif;font-size:1.5rem;color:#fff;letter-spacing:.34em;opacity:1}
+.page-loader.done{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .36s cubic-bezier(.22,.75,.22,1),visibility 0s linear .36s}
+.page-loader.leaving{opacity:1;visibility:visible;transition:opacity .26s cubic-bezier(.22,.75,.22,1)}
+.page-loader.leaving span{animation:editorialMark .26s ease-out both}
+@keyframes editorialMark{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
 
-/* Hero text: staggered fade-up once the loader clears.
-   JS adds .hero-ready to <body> right after the loader hides. */
-.hero-text h1{
-  opacity: 0;
-  transform: translateY(18px);
-  transition: opacity .9s cubic-bezier(.2,.7,.2,1) .15s, transform .9s cubic-bezier(.2,.7,.2,1) .15s;
+/* Independent line masks preserve the existing two-line typography. */
+.hero-line{display:block;overflow:hidden;padding:.08em 0;margin:-.08em 0}
+.hero-line > span{display:block}
+.hero-lines-pending .hero-line > span{opacity:0;transform:translateY(105%)}
+.hero-lines-pending.hero-lines-in .hero-line > span{
+  opacity:1;transform:none;
+  transition:transform .72s cubic-bezier(.22,.75,.22,1),opacity .54s ease;
 }
-.hero-ready .hero-text h1{
-  opacity: 1;
-  transform: none;
-}
-/* Reduced-motion fallback so the headline just appears, no animation.
-   (The no-JS case — where .hero-ready never gets added — is handled by a
-   <noscript> tag in each page's <head>, which also hides the JS-only loader.) */
-@media (prefers-reduced-motion: reduce){
-  .hero-text h1{ opacity: 1; transform: none; transition: none; }
-}
+.hero-lines-pending.hero-lines-in .hero-line:nth-child(2) > span{transition-delay:.12s}
 
 /* Magnetic buttons — .btn-line / .btn-outline nudge toward the cursor.
    JS sets --mx/--my (in px) on mousemove and clears them on mouseleave. */
@@ -1105,12 +1103,12 @@ footer a:hover {
 .global-nav.nav-hidden{ transform: translateY(-110%); }
 
 /* Scroll reveal */
-.reveal{opacity:0;transform:translateY(26px);transition:opacity 1s ease,transform 1s cubic-bezier(.2,.7,.2,1)}
+.reveal{opacity:0;transform:translateY(16px);transition:opacity .65s ease,transform .75s cubic-bezier(.22,.75,.22,1);transition-delay:var(--reveal-delay,0ms)}
 .reveal.in{opacity:1;transform:none}
 
 /* Heroes: clip for parallax */
 .hero{overflow:hidden}
-.hero .photo:not(.contain){will-change:transform}
+
 
 /* Hover zoom on all non-hero images */
 .col-img,.tier-img{overflow:hidden}
@@ -1135,8 +1133,18 @@ footer a:hover {
 /* Quick view */
 .qv{position:fixed;inset:0;z-index:2000;display:flex;align-items:center;justify-content:center;padding:1.5rem;background:rgba(0,0,0,.78);backdrop-filter:blur(6px);opacity:0;visibility:hidden;transition:opacity .4s,visibility .4s}
 .qv.open{opacity:1;visibility:visible}
-.qv-box{position:relative;display:grid;grid-template-columns:1fr 1fr;width:100%;max-width:860px;background:#0b0b0b;border:1px solid #262626;border-radius:14px;overflow:hidden;transform:translateY(20px);transition:transform .5s cubic-bezier(.2,.7,.2,1)}
-.qv.open .qv-box{transform:none}
+.qv-box{position:relative;display:grid;grid-template-columns:1fr 1fr;width:100%;max-width:860px;background:#0b0b0b;border:1px solid #262626;border-radius:14px;overflow:hidden;opacity:0;transition:opacity .28s ease}
+.qv.open .qv-box{opacity:1}
+.qv-img{overflow:hidden}
+.qv-img img.image-in-flight{opacity:0}
+.qv-flight{position:fixed;z-index:2100;pointer-events:none;object-fit:contain;background:#fff;transform-origin:top left}
+.qv-info > *{opacity:0;transform:translateY(9px);transition:opacity .32s ease,transform .42s cubic-bezier(.22,.75,.22,1)}
+.qv.open .qv-info > *{opacity:1;transform:none}
+.qv.open .qv-info > :nth-child(2){transition-delay:.045s}
+.qv.open .qv-info > :nth-child(3){transition-delay:.075s}
+.qv.open .qv-info > :nth-child(4){transition-delay:.105s}
+.qv.open .qv-info > :nth-child(5){transition-delay:.135s}
+.qv.open .qv-info > :nth-child(6){transition-delay:.165s}
 .qv-img{background:#fff}.qv-img img{width:100%;aspect-ratio:1/1;object-fit:contain;display:block}
 .qv-info{padding:2.4rem 2rem;color:#f5f3ee;display:flex;flex-direction:column;gap:.9rem;justify-content:center}
 .qv-badge{align-self:flex-start;font-size:.62rem;letter-spacing:.18em;text-transform:uppercase;border:1px solid #6b6b6b;padding:.3rem .7rem;border-radius:99px;color:#c9c4ba}
@@ -1344,3 +1352,11 @@ footer a:hover {
 @media(prefers-reduced-motion:reduce){.demo-checkout{transition:none}}
 
 .bk-demo-note{margin-top:1rem;color:var(--ink-dim);font:.72rem/1.65 'Inter',sans-serif;text-align:center}
+
+/* Motion safety: no hidden content or waiting under reduced-motion preferences. */
+@media (prefers-reduced-motion:reduce){
+  .page-loader{display:none!important}
+  .hero-lines-pending .hero-line > span,.qv-info > *{opacity:1;transform:none;transition:none!important}
+  .cart-drawer,.cart-panel,.qv,.qv-box{transition:none!important}
+  .qv-flight{display:none}
+}

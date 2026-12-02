@@ -2,29 +2,49 @@
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
-  // Loader + page transitions (single hide trigger — calling it more than
-  // once is a no-op, which is what stopped the double-flash)
+  // One editorial transition, without waiting for images or a minimum splash duration.
   const loader = $('.page-loader');
-  let hidden = false;
+  let navigating = false, navigationTimer, recoveryTimer;
   const hide = () => {
-    if (!loader || hidden) return;
-    hidden = true;
-    loader.classList.remove('leaving');
-    loader.classList.add('done');
+    loader?.classList.remove('leaving');
+    loader?.classList.add('done');
   };
-  addEventListener('load', () => hide(), { once: true });
-  setTimeout(hide, 1800); // safety net if 'load' is slow/never fires
-  addEventListener('pageshow', e => e.persisted && hide());
-  document.addEventListener('click', e => {
-    const a = e.target.closest('a[href]');
-    if (!a || !loader || a.target || e.metaKey || e.ctrlKey || e.shiftKey) return;
-    const u = new URL(a.href, location.href);
-    if (u.origin !== location.origin || u.pathname === location.pathname) return;
-    e.preventDefault();
-    hidden = false;
-    loader.classList.remove('done'); loader.classList.add('leaving');
-    setTimeout(() => (location.href = a.href), 450);
-  });
+  const resetNavigation = () => {
+    clearTimeout(navigationTimer);
+    clearTimeout(recoveryTimer);
+    navigating = false;
+    hide();
+    document.body.classList.remove('menu-open');
+  };
+  if (loader) {
+    if (reduce) hide();
+    else requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!navigating) hide();
+    }));
+    addEventListener('load', () => { if (!navigating) hide(); }, { once: true });
+    addEventListener('pageshow', e => { if (e.persisted) resetNavigation(); });
+    addEventListener('pagehide', () => {
+      clearTimeout(navigationTimer);
+      clearTimeout(recoveryTimer);
+    });
+    document.addEventListener('click', e => {
+      const a = e.target.closest('a[href]');
+      if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey ||
+          e.shiftKey || e.altKey || a.hasAttribute('download') ||
+          (a.target && a.target !== '_self')) return;
+      const u = new URL(a.href, location.href);
+      const pages = new Set(['index.html', 'classes.html', 'memberships.html', 'contact.html', '404.html']);
+      if (u.origin !== location.origin || u.pathname === location.pathname ||
+          !pages.has(u.pathname.split('/').pop()) || reduce) return;
+      e.preventDefault();
+      if (navigating) return;
+      navigating = true;
+      loader.classList.remove('done');
+      loader.classList.add('leaving');
+      navigationTimer = setTimeout(() => location.assign(u.href), 260);
+      recoveryTimer = setTimeout(resetNavigation, 4000);
+    });
+  }
 
   // Nav: hide on scroll down, reveal on scroll up
   const nav = $('.global-nav');
@@ -42,29 +62,83 @@
     }, { passive: true });
   }
 
-  // Scroll reveal
+  // Animate the individual lines once, when their own hero enters view.
+  const heroes = $('.hero-text');
+  if (!reduce) {
+    const first = heroes[0];
+    if (first) {
+      first.classList.add('hero-lines-pending');
+      const show = () => first.classList.add('hero-lines-in');
+      if (!loader || loader.classList.contains('done')) requestAnimationFrame(show);
+      else {
+        const observer = new MutationObserver(() => {
+          if (loader.classList.contains('done')) { show(); observer.disconnect(); }
+        });
+        observer.observe(loader, {attributes:true, attributeFilter:['class']});
+        setTimeout(() => { show(); observer.disconnect(); }, 1000);
+      }
+    }
+    if ('IntersectionObserver' in window) {
+      const heroObserver = new IntersectionObserver(entries => {
+        entries.forEach(entry => {
+          if (!entry.isIntersecting) return;
+          entry.target.classList.add('hero-lines-in');
+          heroObserver.unobserve(entry.target);
+        });
+      }, {threshold:0, rootMargin:'0px 0px -5% 0px'});
+      heroes.slice(1).forEach(hero => {
+        hero.classList.add('hero-lines-pending');
+        heroObserver.observe(hero);
+      });
+    }
+  }
+
+  // Editorial reveals: do not hide above-fold or nested content.
   if (!reduce && 'IntersectionObserver' in window) {
-    const io = new IntersectionObserver(es => es.forEach(en => {
-      if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); }
-    }), { threshold: 0.12 });
-    $$('section > *:not(.grid-3), .class-card, .cotm, .schedule-block, .quote-card, .newsletter, .product-card').forEach(el => {
+    const reveal = el => { el.classList.add('in'); io.unobserve(el); };
+    const io = new IntersectionObserver(entries => {
+      entries.forEach(entry => { if (entry.isIntersecting) reveal(entry.target); });
+    }, {threshold:0, rootMargin:'0px 0px -4% 0px'});
+    const candidates = $('section > *:not(.grid-3), .class-card, .cotm, .schedule-block, .quote-card, .newsletter, .product-card');
+    const cards = new Set(candidates.filter(el => el.matches('.product-card, .class-card')));
+    candidates.forEach(el => {
+      if (el.closest('.hero, .global-nav') || el.getBoundingClientRect().top < innerHeight * .85) return;
+      if (!cards.has(el) && candidates.some(other => other !== el && cards.has(other) && el.contains(other))) return;
+      if (candidates.some(other => other !== el && other.contains(el) && other.classList.contains('reveal'))) return;
       el.classList.add('reveal');
-      if (el.matches('.product-card, .class-card')) el.style.transitionDelay = (($$(el.tagName + '.' + el.classList[0], el.parentElement).indexOf(el)) % 3) * 120 + 'ms';
+      if (cards.has(el)) {
+        const siblings = [...el.parentElement.children].filter(child => child.matches('.product-card, .class-card'));
+        el.style.setProperty('--reveal-delay', (siblings.indexOf(el) % 3) * 65 + 'ms');
+      }
       io.observe(el);
+    });
+    document.addEventListener('focusin', e => {
+      for (let node = e.target; node && node !== document; node = node.parentElement) {
+        if (node.classList?.contains('reveal')) reveal(node);
+      }
     });
   }
 
-  // Slow hero parallax (skips "contain" heroes)
-  const imgs = $$('.hero .photo:not(.contain)');
+  // Gentle parallax only on larger, fine-pointer devices; one update per frame.
+  const imgs = $('.hero .photo:not(.contain)');
+  const desktopMotion = matchMedia('(min-width: 900px) and (hover: hover) and (pointer: fine)');
   if (!reduce && imgs.length) {
-    const tick = () => imgs.forEach(img => {
-      const r = img.parentElement.getBoundingClientRect();
-      if (r.bottom < 0 || r.top > innerHeight) return;
-      const p = Math.max(-1, Math.min(1, (r.top + r.height / 2 - innerHeight / 2) / innerHeight));
-      img.style.transform = `translate3d(0,${p * r.height * 0.05}px,0) scale(1.12)`;
-    });
-    addEventListener('scroll', () => requestAnimationFrame(tick), { passive: true });
-    tick();
+    let queued = false;
+    const tick = () => {
+      queued = false;
+      imgs.forEach(img => {
+        if (!desktopMotion.matches) { img.style.removeProperty('transform'); return; }
+        const r = img.parentElement.getBoundingClientRect();
+        if (r.bottom < 0 || r.top > innerHeight) return;
+        const p = Math.max(-1, Math.min(1, (r.top + r.height / 2 - innerHeight / 2) / innerHeight));
+        img.style.transform = 'translate3d(0,' + (p * Math.min(r.height * .025, 24)).toFixed(2) + 'px,0) scale(1.065)';
+      });
+    };
+    const schedule = () => { if (!queued) { queued = true; requestAnimationFrame(tick); } };
+    addEventListener('scroll', schedule, {passive:true});
+    addEventListener('resize', schedule, {passive:true});
+    desktopMotion.addEventListener?.('change', schedule);
+    schedule();
   }
 
   // Mobile menu
@@ -85,18 +159,81 @@
     const qv = document.createElement('div'); qv.className = 'qv';
     qv.innerHTML = `<div class="qv-box" role="dialog" aria-modal="true"><button class="qv-close" aria-label="Close">&times;</button><div class="qv-img"><img alt=""></div><div class="qv-info"><span class="qv-badge">Members only</span><h3></h3><div class="qv-price"></div><p>Balenciaga Active, crafted from performance fabrics. Available exclusively to ARETE members.</p><div class="qv-sizes">${['XS','S','M','L','XL'].map(s => `<button type="button"${s === 'M' ? ' class="on"' : ''}>${s}</button>`).join('')}</div><button class="qv-add" type="button">Add to bag</button></div></div>`;
     document.body.append(qv);
-    const close = () => qv.classList.remove('open');
-    let currentCard = null;
-    $$('.plus-btn').forEach(btn => btn.addEventListener('click', () => {
+    const modalImage = $('.qv-img img', qv);
+    const dialog = $('.qv-box', qv);
+    dialog.setAttribute('aria-labelledby', 'qv-title');
+    $('h3', qv).id = 'qv-title';
+    qv.inert = true;
+    let currentCard = null, returnFocus = null, flight = null;
+    const cancelFlight = () => {
+      if (flight) { flight.cancel(); flight = null; }
+      modalImage.classList.remove('image-in-flight');
+      document.querySelector('.qv-flight')?.remove();
+    };
+    const close = (restore = true) => {
+      if (!qv.classList.contains('open')) return;
+      cancelFlight();
+      qv.classList.remove('open');
+      qv.inert = true;
+      document.body.classList.remove('scroll-lock');
+      if (restore) returnFocus?.focus({preventScroll:true});
+    };
+    function animateProduct(source, start) {
+      if (reduce || !source.animate || !source.complete || !source.naturalWidth) return;
+      const end = modalImage.getBoundingClientRect();
+      if (start.width < 1 || start.height < 1 || end.width < 1 || end.height < 1) return;
+      const clone = source.cloneNode(false);
+      clone.className = 'qv-flight';
+      clone.alt = '';
+      clone.setAttribute('aria-hidden', 'true');
+      Object.assign(clone.style, {left:end.left+'px', top:end.top+'px', width:end.width+'px', height:end.height+'px'});
+      document.body.append(clone);
+      modalImage.classList.add('image-in-flight');
+      flight = clone.animate([
+        {transform:'translate('+(start.left-end.left)+'px,'+(start.top-end.top)+'px) scale('+start.width/end.width+','+start.height/end.height+')', opacity:1},
+        {transform:'none', opacity:1, offset:.86},
+        {transform:'none', opacity:0}
+      ], {duration:480, easing:'cubic-bezier(.22,.75,.22,1)'});
+      const active = flight;
+      active.finished.then(() => { if (flight === active) cancelFlight(); }, () => {});
+    }
+    $('.plus-btn').forEach(btn => btn.addEventListener('click', () => {
+      cancelFlight();
       currentCard = btn.closest('.product-card');
-      $('.qv-img img', qv).src = $('img', currentCard).src;
+      returnFocus = btn;
+      const source = $('img', currentCard);
+      const start = source.getBoundingClientRect();
+      modalImage.src = source.currentSrc || source.src;
+      modalImage.alt = source.alt;
       $('h3', qv).textContent = $('.product-name', currentCard).textContent;
-      $('.qv-price', qv).innerHTML = $('.product-price', currentCard).innerHTML;
+      $('.qv-price', qv).replaceChildren(...Array.from($('.product-price', currentCard).childNodes, node => node.cloneNode(true)));
+      $('.qv-sizes button', qv).forEach(size => {
+        const selected = size.textContent === 'M';
+        size.classList.toggle('on', selected);
+        size.setAttribute('aria-pressed', String(selected));
+      });
+      qv.inert = false;
+      document.body.classList.add('scroll-lock');
       qv.classList.add('open');
+      animateProduct(source, start);
+      $('.qv-close', qv).focus({preventScroll:true});
     }));
+    addEventListener('resize', cancelFlight);
+    qv.addEventListener('keydown', e => {
+      if (e.key !== 'Tab') return;
+      const controls = $('button', qv);
+      const first = controls[0], last = controls[controls.length-1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    });
     qv.addEventListener('click', e => { if (e.target === qv || e.target.closest('.qv-close')) close(); });
     addEventListener('keydown', e => e.key === 'Escape' && close());
-    $$('.qv-sizes button', qv).forEach(s => s.addEventListener('click', () => { $$('.qv-sizes button', qv).forEach(x => x.classList.remove('on')); s.classList.add('on'); }));
+    $('.qv-sizes button', qv).forEach(s => s.addEventListener('click', () => {
+      $('.qv-sizes button', qv).forEach(x => {
+        x.classList.toggle('on', x === s);
+        x.setAttribute('aria-pressed', String(x === s));
+      });
+    }));
     $('.qv-add', qv).addEventListener('click', () => {
       if (!currentCard || !window.ARETE_CART) return close();
       const priceMatches = $('.product-price', currentCard).textContent.match(/£[\d,]+(?:\.\d{1,2})?/g) || [];
@@ -108,8 +245,8 @@
         image: $('img', currentCard).src,
         price, size, qty: 1
       });
-      close();
-      window.ARETE_CART.openCart();
+      close(false);
+      window.ARETE_CART.openCart(returnFocus);
     });
   }
 })();
@@ -118,34 +255,56 @@
 (() => {
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const KEY = 'arete_cart';
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const money = n => '£' + Number(n || 0).toLocaleString('en-GB', { maximumFractionDigits: 2 });
+  // Stored data is untrusted; keep the demo cart within known image and value bounds.
+  const normalize = item => {
+    if (!item || typeof item.name !== 'string' || !item.name.trim() || item.name.length > 180 ||
+        !['XS','S','M','L','XL'].includes(item.size) || !Number.isFinite(item.price) ||
+        item.price < 0 || item.price > 100000 || !Number.isSafeInteger(item.qty) || item.qty < 1 ||
+        typeof item.image !== 'string') return null;
+    try {
+      const url = new URL(item.image, location.href);
+      const imageRoot = new URL('img/', location.href);
+      if (url.origin !== imageRoot.origin || !url.pathname.startsWith(imageRoot.pathname) ||
+          !/^product[1-6]\.webp$/.test(url.pathname.slice(imageRoot.pathname.length))) return null;
+      return {name:item.name, image:url.href, price:item.price, size:item.size, qty:Math.min(item.qty,99)};
+    } catch { return null; }
+  };
+  let memoryCart = [];
   const getCart = () => {
     try {
       const saved = JSON.parse(localStorage.getItem(KEY));
-      return Array.isArray(saved) ? saved : [];
-    } catch { return []; }
+      if (Array.isArray(saved)) memoryCart = saved.map(normalize).filter(Boolean).slice(0,60);
+      else if (saved === null) memoryCart = [];
+      return memoryCart;
+    } catch { return memoryCart; }
   };
 
   function setCart(items) {
+    memoryCart = items;
     try { localStorage.setItem(KEY, JSON.stringify(items)); } catch {}
-    renderCart();
+    renderCart(true);
     updateBadge();
   }
   function addToCart(item) {
+    item = normalize(item);
+    if (!item) return;
     const cart = getCart();
     const match = cart.find(i => i.name === item.name && i.size === item.size);
-    if (match) match.qty += item.qty; else cart.push(item);
+    if (match) match.qty = Math.min(99, match.qty + item.qty); else if (cart.length < 60) cart.push(item);
     setCart(cart);
   }
   function changeQty(i, delta) {
     const cart = getCart();
     if (!cart[i]) return;
-    cart[i].qty += delta;
+    cart[i].qty = Math.min(99, cart[i].qty + delta);
     if (cart[i].qty <= 0) cart.splice(i, 1);
     setCart(cart);
   }
   function removeItem(i) {
     const cart = getCart();
+    if (!Number.isInteger(i) || i < 0 || i >= cart.length) return;
     cart.splice(i, 1);
     setCart(cart);
   }
@@ -158,41 +317,88 @@
   const drawer = document.createElement('div');
   drawer.className = 'cart-drawer';
   drawer.innerHTML = `
-    <div class="cart-panel" role="dialog" aria-label="Shopping bag">
+    <div class="cart-panel" role="dialog" aria-modal="true" aria-label="Shopping bag">
       <div class="cart-head">
         <h3>Your Bag</h3>
         <button class="cart-close" type="button" aria-label="Close">&times;</button>
       </div>
       <div class="cart-items"></div>
       <div class="cart-footer">
-        <div class="cart-subtotal"><span>Subtotal</span><span class="cart-subtotal-amt">£0</span></div>
+        <div class="cart-subtotal"><span>Subtotal</span><span class="cart-subtotal-amt" aria-live="polite">£0</span></div>
         <button class="btn-line cart-checkout" type="button">Checkout</button>
       </div>
     </div>`;
   document.body.appendChild(drawer);
+  drawer.inert = true;
 
-  function renderCart() {
+  // Keyed rows keep controls stable and animate only the values that changed.
+  const rowKey = item => JSON.stringify([item.name,item.size]);
+  const animate = (el, frames, duration=260) => {
+    if (reduce || !drawer.classList.contains('open') || !el.animate) return;
+    el.getAnimations?.().forEach(animation => animation.cancel());
+    el.animate(frames, {duration, easing:'cubic-bezier(.22,.75,.22,1)'});
+  };
+  function renderCart(motion = false) {
     const cart = getCart();
     const itemsEl = $('.cart-items', drawer);
-    itemsEl.innerHTML = cart.length ? cart.map((item, i) => `
-      <div class="cart-item">
-        <img src="${item.image}" alt="">
-        <div>
-          <div class="cart-item-name">${item.name}</div>
-          <div class="cart-item-size">Size ${item.size}</div>
-          <div class="cart-item-qty">
-            <button type="button" data-qty="-1" data-i="${i}" aria-label="Decrease quantity">&minus;</button>
-            <span>${item.qty}</span>
-            <button type="button" data-qty="1" data-i="${i}" aria-label="Increase quantity">+</button>
-          </div>
-        </div>
-        <div class="cart-item-right">
-          <div class="cart-item-price">${money(item.price * item.qty)}</div>
-          <button class="cart-item-remove" type="button" data-remove="${i}">Remove</button>
-        </div>
-      </div>`).join('') : `<p class="cart-empty">Your bag is empty.</p>`;
-    const subtotal = cart.reduce((s, i) => s + i.price * i.qty, 0);
-    $('.cart-subtotal-amt', drawer).textContent = money(subtotal);
+    const existing = new Map([...itemsEl.querySelectorAll('.cart-item')].map(row => [row.dataset.key,row]));
+    const positions = new Map([...existing].map(([key,row]) => [key,row.getBoundingClientRect().top]));
+    const keys = new Set(cart.map(rowKey));
+    const active = document.activeElement;
+    let focusReplacement = false;
+    for (const [key,row] of existing) {
+      if (!keys.has(key)) {
+        if (row.contains(active)) focusReplacement = true;
+        row.remove();
+      }
+    }
+    itemsEl.querySelector('.cart-empty')?.remove();
+    cart.forEach((item,i) => {
+      const key = rowKey(item);
+      let row = existing.get(key);
+      const fresh = !row;
+      if (fresh) {
+        row = document.createElement('div');
+        row.className = 'cart-item';
+        row.dataset.key = key;
+        row.innerHTML = '<img alt=""><div><div class="cart-item-name"></div><div class="cart-item-size"></div><div class="cart-item-qty"><button type="button" data-qty="-1" aria-label="Decrease quantity">&minus;</button><span></span><button type="button" data-qty="1" aria-label="Increase quantity">+</button></div></div><div class="cart-item-right"><div class="cart-item-price"></div><button class="cart-item-remove" type="button">Remove</button></div>';
+      }
+      const img = $('img',row), qty = $('.cart-item-qty span',row), price = $('.cart-item-price',row);
+      const changed = qty.textContent !== String(item.qty);
+      if (img.src !== item.image) img.src = item.image;
+      $('.cart-item-name',row).textContent = item.name;
+      $('.cart-item-size',row).textContent = 'Size ' + item.size;
+      qty.textContent = item.qty;
+      price.textContent = money(item.price * item.qty);
+      $('[data-qty]',row).forEach(btn => btn.dataset.i = i);
+      $('.cart-item-remove',row).dataset.remove = i;
+      if (fresh) itemsEl.append(row);
+      if (motion && fresh) animate(row,[{opacity:0,transform:'translateY(9px)'},{opacity:1,transform:'none'}],300);
+      else if (motion && changed) {
+        animate(qty,[{opacity:.35,transform:'translateY(4px)'},{opacity:1,transform:'none'}],200);
+        animate(price,[{opacity:.45,transform:'translateY(3px)'},{opacity:1,transform:'none'}],230);
+      }
+    });
+    if (!cart.length) {
+      const empty = document.createElement('p');
+      empty.className = 'cart-empty';
+      empty.textContent = 'Your bag is empty.';
+      itemsEl.append(empty);
+      if (motion) animate(empty,[{opacity:0},{opacity:1}],230);
+    }
+    if (motion) for (const row of itemsEl.querySelectorAll('.cart-item')) {
+      if (!positions.has(row.dataset.key)) continue;
+      const dy = positions.get(row.dataset.key) - row.getBoundingClientRect().top;
+      if (Math.abs(dy) > 1) animate(row,[{transform:'translateY('+dy+'px)'},{transform:'none'}],300);
+    }
+    const subtotal = $('.cart-subtotal-amt', drawer);
+    const next = money(cart.reduce((sum,i) => sum + i.price*i.qty,0));
+    if (subtotal.textContent !== next) {
+      subtotal.textContent = next;
+      if (motion) animate(subtotal,[{opacity:.45,transform:'translateY(3px)'},{opacity:1,transform:'none'}],240);
+    }
+    $('.cart-checkout',drawer).disabled = !cart.length;
+    if (focusReplacement) $('.cart-close',drawer).focus({preventScroll:true});
   }
 
   drawer.addEventListener('click', e => {
@@ -248,10 +454,31 @@
     }
   });
 
-  function openCart() { drawer.classList.add('open'); document.body.classList.add('scroll-lock'); }
-  function closeCart() { drawer.classList.remove('open'); document.body.classList.remove('scroll-lock'); }
-
-  $$('.cart-icon').forEach(btn => btn.addEventListener('click', openCart));
+  let cartReturnFocus = null;
+  function openCart(trigger = document.activeElement) {
+    if (drawer.classList.contains('open')) return;
+    cartReturnFocus = trigger;
+    renderCart();
+    drawer.inert = false;
+    drawer.classList.add('open');
+    document.body.classList.add('scroll-lock');
+    $('.cart-close',drawer).focus({preventScroll:true});
+  }
+  function closeCart() {
+    drawer.classList.remove('open');
+    drawer.inert = true;
+    document.body.classList.remove('scroll-lock');
+    cartReturnFocus?.focus({preventScroll:true});
+  }
+  $('.cart-icon').forEach(btn => btn.addEventListener('click', () => openCart(btn)));
+  drawer.addEventListener('keydown', e => {
+    if (e.key !== 'Tab' || checkoutModal.classList.contains('open')) return;
+    const controls = $('button:not(:disabled)',drawer);
+    const first = controls[0], last = controls[controls.length-1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
+  addEventListener('storage', e => { if (e.key === KEY || e.key === null) { renderCart(); updateBadge(); } });
   addEventListener('keydown', e => {
     if (e.key === 'Escape' && drawer.classList.contains('open') &&
         !checkoutModal.classList.contains('open')) closeCart();
@@ -266,20 +493,6 @@
 (() => {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
-
-  // Hero text stagger: reveal once the loader has cleared
-  const loaderEl = $('.page-loader');
-  if (loaderEl) {
-    const reveal = () => document.body.classList.add('hero-ready');
-    const mo = new MutationObserver(() => {
-      if (loaderEl.classList.contains('done')) { reveal(); mo.disconnect(); }
-    });
-    mo.observe(loaderEl, { attributes: true, attributeFilter: ['class'] });
-    // safety net in case the loader is already done (e.g. bfcache restore)
-    if (loaderEl.classList.contains('done')) reveal();
-  } else {
-    document.body.classList.add('hero-ready');
-  }
 
   // Magnetic buttons
   if (!reduce) {
