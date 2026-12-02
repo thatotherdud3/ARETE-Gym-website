@@ -2,7 +2,7 @@
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
-  // Restore original timing and hold the initial homepage wordmark for its glow.
+  // Slow editorial navigation, preserving the initial homepage glow.
   const loader = $('.page-loader');
   const destination = $('.loader-destination');
   const pageNames = {'index.html':'Home','classes.html':'Classes','memberships.html':'Memberships','contact.html':'Contact & About','404.html':'Page not found'};
@@ -33,8 +33,11 @@
       internalArrival = from.origin === location.origin && from.pathname.startsWith(new URL('./', location.href).pathname);
     } catch {}
     const homepage = /(?:\/|\/index\.html)$/.test(location.pathname);
-    if (internalArrival) showDestination(routeName(new URL(location.href)));
-    const minimum = homepage && !internalArrival ? 1200 : 0;
+    if (internalArrival) {
+      showDestination(routeName(new URL(location.href)));
+      loader.classList.add('arriving');
+    }
+    const minimum = internalArrival ? 450 : (homepage ? 1200 : 0);
     const started = performance.now();
     const finish = () => {
       if (navigating || loader.classList.contains('done')) return;
@@ -68,9 +71,9 @@
       clearTimeout(splashTimer);
       clearTimeout(safetyTimer);
       showDestination(name);
-      loader.classList.remove('done');
+      loader.classList.remove('done', 'arriving');
       loader.classList.add('leaving');
-      navigationTimer = setTimeout(() => location.assign(u.href), 450);
+      navigationTimer = setTimeout(() => location.assign(u.href), 800);
       recoveryTimer = setTimeout(resetNavigation, 4000);
     });
   }
@@ -106,10 +109,10 @@
       if (!loader || loader.classList.contains('done')) show();
       else {
         const observer = new MutationObserver(() => {
-          if (loader.classList.contains('done')) { setTimeout(show, 600); observer.disconnect(); }
+          if (loader.classList.contains('done')) { setTimeout(show, 950); observer.disconnect(); }
         });
         observer.observe(loader, {attributes:true, attributeFilter:['class']});
-        setTimeout(() => { show(); observer.disconnect(); }, 2600);
+        setTimeout(() => { show(); observer.disconnect(); }, 3000);
       }
     }
     if ('IntersectionObserver' in window) {
@@ -140,6 +143,7 @@
       if (!cards.has(el) && candidates.some(other => other !== el && cards.has(other) && el.contains(other))) return;
       if (candidates.some(other => other !== el && other.contains(el) && other.classList.contains('reveal'))) return;
       el.classList.add('reveal');
+      if (el.querySelector('.photo')) el.classList.add('reveal-photo-parent');
       if (cards.has(el)) {
         const siblings = [...el.parentElement.children].filter(child => child.matches('.product-card, .class-card'));
         el.style.setProperty('--reveal-delay', (siblings.indexOf(el) % 3) * 65 + 'ms');
@@ -153,36 +157,53 @@
     });
   }
 
-  // Cinematic vertical image masks. Keep image transforms independent for hover/parallax.
-  if (!reduce && 'IntersectionObserver' in window && CSS.supports('clip-path','inset(0 0 100% 0)')) {
+  // Images are visible by default. Animate only decoded/loaded photographs in view;
+  // never leave a pending clip-path on a lazy, failed or unobserved image.
+  if (!reduce && 'IntersectionObserver' in window && window.CSS?.supports('clip-path','inset(0 0 60% 0)')) {
     const photos = $$('.hero > .photo, .col-img > .photo, .tier-img > .photo, .product-media > .photo');
     const firstPhoto = $('.hero > .photo');
-    const revealPhoto = img => {
-      img.classList.add('photo-mask-in');
+    const seen = new WeakSet();
+    const visible = img => {
+      const r = img.getBoundingClientRect();
+      return r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
+    };
+    const play = img => {
+      if (seen.has(img) || !img.complete || !img.naturalWidth || !visible(img)) return;
+      if (img === firstPhoto && loader && !loader.classList.contains('done')) return;
+      seen.add(img);
       photoObserver.unobserve(img);
+      img.classList.add('photo-mask-in');
     };
     const photoObserver = new IntersectionObserver(entries => {
-      entries.forEach(entry => { if (entry.isIntersecting) revealPhoto(entry.target); });
-    }, {threshold:0, rootMargin:'0px 0px -3% 0px'});
+      entries.forEach(entry => { if (entry.isIntersecting) play(entry.target); });
+    }, {threshold:0,rootMargin:'0px'});
     photos.forEach(img => {
-      if (img === firstPhoto) {
-        if (!loader || loader.classList.contains('done')) return;
-        img.classList.add('photo-mask-pending');
-        const start = () => requestAnimationFrame(() => requestAnimationFrame(() => revealPhoto(img)));
+      img.addEventListener('load', () => play(img), {once:true});
+      img.addEventListener('error', () => {
+        photoObserver.unobserve(img);
+        img.classList.remove('photo-mask-in');
+      }, {once:true});
+      if (img === firstPhoto && loader && !loader.classList.contains('done')) {
         const watch = new MutationObserver(() => {
-          if (loader.classList.contains('done')) { watch.disconnect(); start(); }
+          if (loader.classList.contains('done')) {
+            watch.disconnect();
+            setTimeout(() => play(img), 250);
+          }
         });
         watch.observe(loader,{attributes:true,attributeFilter:['class']});
-        setTimeout(() => { watch.disconnect(); start(); }, 2400);
-      } else if (img.getBoundingClientRect().top >= innerHeight * .92) {
-        img.classList.add('photo-mask-pending');
-        photoObserver.observe(img);
-      }
+        setTimeout(() => { watch.disconnect(); play(img); }, 3000);
+      } else if (visible(img) && img.complete) {
+        // Already visible when JavaScript starts: don't flash or conceal it.
+        seen.add(img);
+      } else photoObserver.observe(img);
     });
+    // Keyboard access always exposes the actual product, without an active mask.
     document.addEventListener('focusin', e => {
-      const media = e.target.closest('.product-media');
-      const img = media?.querySelector('.photo-mask-pending');
-      if (img) revealPhoto(img);
+      const img = e.target.closest('.product-media')?.querySelector('.photo');
+      if (!img) return;
+      seen.add(img);
+      photoObserver.unobserve(img);
+      img.classList.remove('photo-mask-in');
     });
   }
 
