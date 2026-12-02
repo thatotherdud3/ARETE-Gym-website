@@ -4,6 +4,14 @@
 
   // Restore original timing and hold the initial homepage wordmark for its glow.
   const loader = $('.page-loader');
+  const destination = $('.loader-destination');
+  const pageNames = {'index.html':'Home','classes.html':'Classes','memberships.html':'Memberships','contact.html':'Contact & About','404.html':'Page not found'};
+  const routeName = url => pageNames[url.pathname.split('/').pop() || 'index.html'];
+  function showDestination(name) {
+    if (!loader || !destination) return;
+    destination.textContent = name || '';
+    loader.classList.toggle('has-destination', Boolean(name));
+  }
   let navigating = false, navigationTimer, recoveryTimer, splashTimer, safetyTimer;
   const hide = () => {
     clearTimeout(splashTimer);
@@ -25,6 +33,7 @@
       internalArrival = from.origin === location.origin && from.pathname.startsWith(new URL('./', location.href).pathname);
     } catch {}
     const homepage = /(?:\/|\/index\.html)$/.test(location.pathname);
+    if (internalArrival) showDestination(routeName(new URL(location.href)));
     const minimum = homepage && !internalArrival ? 1200 : 0;
     const started = performance.now();
     const finish = () => {
@@ -49,14 +58,16 @@
           e.shiftKey || e.altKey || a.hasAttribute('download') ||
           (a.target && a.target !== '_self')) return;
       const u = new URL(a.href, location.href);
-      const pages = new Set(['index.html', 'classes.html', 'memberships.html', 'contact.html', '404.html']);
+      const name = routeName(u);
       if (u.origin !== location.origin || u.pathname === location.pathname ||
-          !pages.has(u.pathname.split('/').pop()) || reduce) return;
+          new URL('./',u).pathname !== new URL('./',location.href).pathname ||
+          !name || reduce) return;
       e.preventDefault();
       if (navigating) return;
       navigating = true;
       clearTimeout(splashTimer);
       clearTimeout(safetyTimer);
+      showDestination(name);
       loader.classList.remove('done');
       loader.classList.add('leaving');
       navigationTimer = setTimeout(() => location.assign(u.href), 450);
@@ -142,6 +153,39 @@
     });
   }
 
+  // Cinematic vertical image masks. Keep image transforms independent for hover/parallax.
+  if (!reduce && 'IntersectionObserver' in window && CSS.supports('clip-path','inset(0 0 100% 0)')) {
+    const photos = $$('.hero > .photo, .col-img > .photo, .tier-img > .photo, .product-media > .photo');
+    const firstPhoto = $('.hero > .photo');
+    const revealPhoto = img => {
+      img.classList.add('photo-mask-in');
+      photoObserver.unobserve(img);
+    };
+    const photoObserver = new IntersectionObserver(entries => {
+      entries.forEach(entry => { if (entry.isIntersecting) revealPhoto(entry.target); });
+    }, {threshold:0, rootMargin:'0px 0px -3% 0px'});
+    photos.forEach(img => {
+      if (img === firstPhoto) {
+        if (!loader || loader.classList.contains('done')) return;
+        img.classList.add('photo-mask-pending');
+        const start = () => requestAnimationFrame(() => requestAnimationFrame(() => revealPhoto(img)));
+        const watch = new MutationObserver(() => {
+          if (loader.classList.contains('done')) { watch.disconnect(); start(); }
+        });
+        watch.observe(loader,{attributes:true,attributeFilter:['class']});
+        setTimeout(() => { watch.disconnect(); start(); }, 2400);
+      } else if (img.getBoundingClientRect().top >= innerHeight * .92) {
+        img.classList.add('photo-mask-pending');
+        photoObserver.observe(img);
+      }
+    });
+    document.addEventListener('focusin', e => {
+      const media = e.target.closest('.product-media');
+      const img = media?.querySelector('.photo-mask-pending');
+      if (img) revealPhoto(img);
+    });
+  }
+
   // Gentle parallax only on larger, fine-pointer devices; one update per frame.
   const imgs = $$('.hero .photo:not(.contain)');
   const desktopMotion = matchMedia('(min-width: 900px) and (hover: hover) and (pointer: fine)');
@@ -180,14 +224,22 @@
   // Product quick view
   if ($('.plus-btn')) {
     const qv = document.createElement('div'); qv.className = 'qv';
-    qv.innerHTML = `<div class="qv-box" role="dialog" aria-modal="true"><button class="qv-close" aria-label="Close">&times;</button><div class="qv-img"><img alt=""></div><div class="qv-info"><span class="qv-badge">Members only</span><h3></h3><div class="qv-price"></div><p>Balenciaga Active, crafted from performance fabrics. Available exclusively to ARETE members.</p><div class="qv-sizes">${['XS','S','M','L','XL'].map(s => `<button type="button"${s === 'M' ? ' class="on"' : ''}>${s}</button>`).join('')}</div><button class="qv-add" type="button">Add to bag</button></div></div>`;
+    qv.innerHTML = `<div class="qv-box" role="dialog" aria-modal="true"><button class="qv-close" aria-label="Close">&times;</button><div class="qv-img"><img alt=""></div><div class="qv-info"><span class="qv-badge">Members only</span><h3></h3><div class="qv-price"></div><p>Balenciaga Active, crafted from performance fabrics. Available exclusively to ARETE members.</p><div class="qv-sizes">${['XS','S','M','L','XL'].map(s => `<button type="button"${s === 'M' ? ' class="on"' : ''}>${s}</button>`).join('')}</div><button class="qv-add" type="button">Add to bag</button><div class="qv-nav" role="group" aria-label="Browse collection"><button class="qv-prev" type="button" aria-label="Previous product"><span aria-hidden="true">←</span> Previous</button><span class="qv-index" role="status" aria-live="polite" aria-atomic="true"></span><button class="qv-next" type="button" aria-label="Next product">Next <span aria-hidden="true">→</span></button></div></div></div>`;
     document.body.append(qv);
     const modalImage = $('.qv-img img', qv);
     const dialog = $('.qv-box', qv);
     dialog.setAttribute('aria-labelledby', 'qv-title');
     $('h3', qv).id = 'qv-title';
     qv.inert = true;
-    let currentCard = null, returnFocus = null, flight = null;
+    const productButtons = $$('.plus-btn');
+    const products = productButtons.map(btn => btn.closest('.product-card'));
+    const wrapIndex = (index, delta, count) => (index + delta + count) % count;
+    let currentCard = null, returnFocus = null, flight = null, currentIndex = 0;
+    let switchAnimations = [];
+    const cancelSwitch = () => {
+      switchAnimations.forEach(animation => animation.cancel());
+      switchAnimations = [];
+    };
     const cancelFlight = () => {
       if (flight) { flight.cancel(); flight = null; }
       modalImage.classList.remove('image-in-flight');
@@ -196,6 +248,7 @@
     const close = (restore = true) => {
       if (!qv.classList.contains('open')) return;
       cancelFlight();
+      cancelSwitch();
       qv.classList.remove('open');
       qv.inert = true;
       document.body.classList.remove('scroll-lock');
@@ -208,6 +261,7 @@
       const clone = source.cloneNode(false);
       clone.className = 'qv-flight';
       clone.alt = '';
+      clone.loading = 'eager';
       clone.setAttribute('aria-hidden', 'true');
       Object.assign(clone.style, {left:end.left+'px', top:end.top+'px', width:end.width+'px', height:end.height+'px'});
       document.body.append(clone);
@@ -220,12 +274,10 @@
       const active = flight;
       active.finished.then(() => { if (flight === active) cancelFlight(); }, () => {});
     }
-    $$('.plus-btn').forEach(btn => btn.addEventListener('click', () => {
-      cancelFlight();
-      currentCard = btn.closest('.product-card');
-      returnFocus = btn;
+    function showProduct(index) {
+      currentIndex = index;
+      currentCard = products[index];
       const source = $('img', currentCard);
-      const start = source.getBoundingClientRect();
       modalImage.src = source.currentSrc || source.src;
       modalImage.alt = source.alt;
       $('h3', qv).textContent = $('.product-name', currentCard).textContent;
@@ -235,6 +287,30 @@
         size.classList.toggle('on', selected);
         size.setAttribute('aria-pressed', String(selected));
       });
+      $('.qv-index',qv).textContent = String(index + 1).padStart(2,'0') + ' / ' + String(products.length).padStart(2,'0');
+      return source;
+    }
+    function browse(delta) {
+      if (!qv.classList.contains('open') || products.length < 2) return;
+      cancelFlight();
+      cancelSwitch();
+      showProduct(wrapIndex(currentIndex, delta, products.length));
+      if (!reduce && modalImage.animate) {
+        switchAnimations = [
+          modalImage.animate([{opacity:.25,transform:'translateX('+(delta*14)+'px)'},{opacity:1,transform:'none'}],{duration:540,easing:'cubic-bezier(.22,.75,.22,1)'}),
+          ...$$('#qv-title,.qv-price',qv).map(el => el.animate([{opacity:.35,transform:'translateY(5px)'},{opacity:1,transform:'none'}],{duration:420,easing:'ease-out'}))
+        ];
+      }
+    }
+    $('.qv-prev',qv).addEventListener('click', () => browse(-1));
+    $('.qv-next',qv).addEventListener('click', () => browse(1));
+    $('.qv-nav',qv).hidden = products.length < 2;
+    productButtons.forEach((btn,index) => btn.addEventListener('click', () => {
+      cancelFlight();
+      cancelSwitch();
+      returnFocus = btn;
+      const source = showProduct(index);
+      const start = source.getBoundingClientRect();
       qv.inert = false;
       document.body.classList.add('scroll-lock');
       qv.classList.add('open');
@@ -243,8 +319,13 @@
     }));
     addEventListener('resize', cancelFlight);
     qv.addEventListener('keydown', e => {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        browse(e.key === 'ArrowLeft' ? -1 : 1);
+        return;
+      }
       if (e.key !== 'Tab') return;
-      const controls = $$('button', qv);
+      const controls = $$('button', qv).filter(btn => !btn.disabled && !btn.closest('[hidden]'));
       const first = controls[0], last = controls[controls.length-1];
       if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
